@@ -511,17 +511,31 @@ export function DenseHome({
               Open roles
             </h2>
             <div className="flex items-center gap-2">
-              <label className="flex items-center gap-1.5 text-xs text-ink-soft">
+              <label className="relative inline-flex text-xs text-ink-soft">
                 <span className="sr-only">Sort by</span>
                 <select
                   value={sort}
                   onChange={(e) => setSort(e.target.value as SortKey)}
-                  className="focus-ring rounded-full border border-[var(--line)] bg-porcelain px-2.5 py-1 text-xs font-medium text-ink"
+                  className="focus-ring appearance-none rounded-full border border-[var(--line)] bg-porcelain py-1.5 pl-3 pr-8 text-xs font-medium leading-none text-ink"
                 >
                   <option value="newest">Newest posted</option>
                   <option value="oldest">Oldest posted</option>
                   <option value="default">Default order</option>
                 </select>
+                <svg
+                  viewBox="0 0 12 12"
+                  className="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-ink-soft"
+                  aria-hidden
+                >
+                  <path
+                    d="M2.5 4.25 6 7.75l3.5-3.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
               </label>
               <span className="text-xs text-ink-soft">
                 {filtered.length} matching
