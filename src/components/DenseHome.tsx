@@ -74,6 +74,17 @@ function isSeniorBand(band: string): boolean {
   return band === "senior" || band === "mid";
 }
 
+type SortKey = "default" | "newest" | "oldest";
+
+function jobPostedMs(job: {
+  postedAt: string | null;
+  firstSeenAt: string;
+}): number {
+  const raw = job.postedAt || job.firstSeenAt;
+  const t = Date.parse(raw);
+  return Number.isFinite(t) ? t : 0;
+}
+
 export function DenseHome({
   initialJobs,
   updatedAt,
@@ -86,6 +97,7 @@ export function DenseHome({
   const [q, setQ] = useState("");
   const [chip, setChip] = useState<QuickKey>("all");
   const [company, setCompany] = useState("");
+  const [sort, setSort] = useState<SortKey>("newest");
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMsg, setRefreshMsg] = useState("");
   const [appByJob, setAppByJob] = useState<
@@ -190,8 +202,14 @@ export function DenseHome({
       if (status && isPipelineStatus(status)) return 2;
       return 1;
     };
-    return [...list].sort((a, b) => rank(a.id) - rank(b.id));
-  }, [visibleJobs, q, chip, company, appByJob]);
+    return [...list].sort((a, b) => {
+      const byTrack = rank(a.id) - rank(b.id);
+      if (byTrack !== 0) return byTrack;
+      if (sort === "newest") return jobPostedMs(b) - jobPostedMs(a);
+      if (sort === "oldest") return jobPostedMs(a) - jobPostedMs(b);
+      return 0;
+    });
+  }, [visibleJobs, q, chip, company, appByJob, sort]);
 
   const internCount = visibleJobs.filter((j) => j.isInternship).length;
   const caCount = visibleJobs.filter((j) => j.isCalifornia).length;
@@ -399,13 +417,14 @@ export function DenseHome({
             )}
           </p>
           <div className="flex shrink-0 items-center gap-2">
-            {(q || chip !== "all" || company) && (
+            {(q || chip !== "all" || company || sort !== "newest") && (
               <button
                 type="button"
                 onClick={() => {
                   setQ("");
                   setChip("all");
                   setCompany("");
+                  setSort("newest");
                 }}
                 className="focus-ring text-xs text-gold underline-offset-2 hover:underline"
               >
@@ -487,13 +506,27 @@ export function DenseHome({
 
         {/* Open roles — full filtered list */}
         <section id="open-roles" className="mt-5 scroll-mt-4">
-          <div className="mb-2 flex items-baseline justify-between gap-2 px-0.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-0.5">
             <h2 className="brand-display text-2xl text-ink sm:text-3xl">
               Open roles
             </h2>
-            <span className="text-xs text-ink-soft">
-              {filtered.length} matching
-            </span>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-1.5 text-xs text-ink-soft">
+                <span className="sr-only">Sort by</span>
+                <select
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as SortKey)}
+                  className="focus-ring rounded-full border border-[var(--line)] bg-porcelain px-2.5 py-1 text-xs font-medium text-ink"
+                >
+                  <option value="newest">Newest posted</option>
+                  <option value="oldest">Oldest posted</option>
+                  <option value="default">Default order</option>
+                </select>
+              </label>
+              <span className="text-xs text-ink-soft">
+                {filtered.length} matching
+              </span>
+            </div>
           </div>
 
           <ul className="tea-surface divide-y divide-[var(--line)] overflow-hidden rounded-[1.25rem]">
@@ -558,6 +591,9 @@ export function DenseHome({
                           >
                             {job.companyName}
                             {job.locationText ? ` · ${job.locationText}` : ""}
+                            {job.postedAt || job.firstSeenAt
+                              ? ` · Posted ${relativeTime(job.postedAt || job.firstSeenAt)}`
+                              : ""}
                           </p>
                           <div
                             className={`flex flex-wrap gap-1 ${
