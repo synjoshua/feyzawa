@@ -15,12 +15,12 @@ export const maxDuration = 300;
  */
 async function authorize(request: Request): Promise<boolean> {
   if (process.env.NODE_ENV !== "production") return true;
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.CRON_SECRET?.trim();
   if (secret) {
-    const header = request.headers.get("authorization");
+    const header = request.headers.get("authorization")?.trim();
     if (header === `Bearer ${secret}`) return true;
     const url = new URL(request.url);
-    if (url.searchParams.get("secret") === secret) return true;
+    if (url.searchParams.get("secret")?.trim() === secret) return true;
   }
   const user = await getCurrentUser();
   return Boolean(user);

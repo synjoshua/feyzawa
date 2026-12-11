@@ -4,23 +4,27 @@ import { loadJobs, persistJobs } from "@/lib/jobs/store";
 import { purgeSoftMarksAfterRefresh } from "@/lib/tracking/purge-closed";
 
 export const runtime = "nodejs";
-/** Pro allows up to 300s; Hobby caps lower — chunked refresh stays under ~60s. */
+/** Keep cron invocations out of the static/data cache so every schedule runs. */
+export const dynamic = "force-dynamic";
+/** Hobby max is 300s; chunked refresh targets well under that. */
 export const maxDuration = 300;
 
 function cronSecretConfigured(): boolean {
-  return Boolean(process.env.CRON_SECRET);
+  return Boolean(process.env.CRON_SECRET?.trim());
 }
 
 function authorize(request: Request): boolean {
-  const secret = process.env.CRON_SECRET;
+  // Trim — pasted Vercel env values often pick up leading/trailing whitespace
+  // or a trailing newline, which makes every cron invocation 401.
+  const secret = process.env.CRON_SECRET?.trim();
   if (!secret) {
     // In local/dev without secret, allow only when not in production
     return process.env.NODE_ENV !== "production";
   }
-  const header = request.headers.get("authorization");
+  const header = request.headers.get("authorization")?.trim();
   if (header === `Bearer ${secret}`) return true;
   const url = new URL(request.url);
-  if (url.searchParams.get("secret") === secret) return true;
+  if (url.searchParams.get("secret")?.trim() === secret) return true;
   return false;
 }
 

@@ -63,7 +63,7 @@ export async function GET(request: Request) {
       ageMs !== null && Number.isFinite(ageMs)
         ? Math.round((ageMs / 36e5) * 10) / 10
         : null,
-    cronSecretConfigured: Boolean(process.env.CRON_SECRET),
+    cronSecretConfigured: Boolean(process.env.CRON_SECRET?.trim()),
     summary: loaded.summary,
     count: filtered.length,
     total: loaded.jobs.length,
