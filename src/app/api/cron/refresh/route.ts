@@ -4,7 +4,12 @@ import { loadJobs, persistJobs } from "@/lib/jobs/store";
 import { purgeSoftMarksAfterRefresh } from "@/lib/tracking/purge-closed";
 
 export const runtime = "nodejs";
+/** Pro allows up to 300s; Hobby caps lower — chunked refresh stays under ~60s. */
 export const maxDuration = 300;
+
+function cronSecretConfigured(): boolean {
+  return Boolean(process.env.CRON_SECRET);
+}
 
 function authorize(request: Request): boolean {
   const secret = process.env.CRON_SECRET;
@@ -21,14 +26,29 @@ function authorize(request: Request): boolean {
 
 async function handleRefresh(request: Request) {
   if (!authorize(request)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      {
+        error: "Unauthorized",
+        cronSecretConfigured: cronSecretConfigured(),
+        hint: cronSecretConfigured()
+          ? "Send Authorization: Bearer <CRON_SECRET> (Vercel Cron does this automatically)."
+          : "Set CRON_SECRET in Vercel Project → Settings → Environment Variables, then redeploy. Vercel Cron will send it as Authorization Bearer.",
+      },
+      { status: 401 },
+    );
   }
 
   try {
     const existing = await loadJobs();
-    // Daily cron: probe a batch of new ATS candidates, then refresh boards.
+    // Daily cron: small discovery batch + rotating board slice so Hobby/Pro
+    // time limits can't leave the store stale for weeks.
+    const companyLimit = Number(process.env.CRON_COMPANY_LIMIT ?? "80");
+    const discoverBatch = Number(process.env.DISCOVER_BATCH_SIZE ?? "15");
     const { jobs, summary } = await refreshAllJobs(existing.jobs, {
       discover: true,
+      discoverBatchSize: discoverBatch,
+      companyLimit: Number.isFinite(companyLimit) ? companyLimit : 80,
+      concurrency: Number(process.env.ATS_CONCURRENCY ?? "8"),
     });
     const persist = await persistJobs(jobs, summary);
     const purge = await purgeSoftMarksAfterRefresh(jobs);

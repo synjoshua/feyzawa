@@ -50,9 +50,20 @@ export async function GET(request: Request) {
   const loaded = await loadJobs();
   const filtered = filterJobs(loaded.jobs, searchParams);
 
+  const updatedAt = loaded.updatedAt;
+  const ageMs = updatedAt ? Date.now() - Date.parse(updatedAt) : null;
+  const stale =
+    ageMs === null || !Number.isFinite(ageMs) ? true : ageMs > 36 * 60 * 60 * 1000;
+
   return NextResponse.json({
     source: loaded.source,
-    updatedAt: loaded.updatedAt,
+    updatedAt,
+    stale,
+    ageHours:
+      ageMs !== null && Number.isFinite(ageMs)
+        ? Math.round((ageMs / 36e5) * 10) / 10
+        : null,
+    cronSecretConfigured: Boolean(process.env.CRON_SECRET),
     summary: loaded.summary,
     count: filtered.length,
     total: loaded.jobs.length,

@@ -57,9 +57,10 @@ You still don’t need a custom “Feyzawa email company” — just a verified 
 ## 2. Cron secret
 
 1. Generate a long random string, e.g. `openssl rand -hex 32`.
-2. Set `CRON_SECRET` in Vercel and `.env.local`.
-3. Vercel Cron hits `GET /api/cron/refresh` once daily at 15:00 UTC (`vercel.json`). Hobby plans only allow daily crons; use in-app **Refresh jobs** for on-demand updates.
-4. Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set in project env (ensure the secret matches).
+2. Set `CRON_SECRET` in Vercel and `.env.local` (required for unattended daily refresh in production — without it every cron call returns 401).
+3. Vercel Cron hits `GET /api/cron/refresh` once daily at 15:00 UTC / 7:00 AM Pacific (`vercel.json`). Hobby plans only allow one daily cron; use signed-in **Refresh jobs** for on-demand updates.
+4. Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set in project env (ensure the secret matches). A 401 body with `cronSecretConfigured: false` means the env var is missing on that deployment.
+5. Cron refreshes a rotating slice of boards (`CRON_COMPANY_LIMIT`, default 80) with parallel fetches so it finishes under Vercel time limits; the full allowlist is covered across consecutive days.
 5. Manual trigger:
 
 ```bash

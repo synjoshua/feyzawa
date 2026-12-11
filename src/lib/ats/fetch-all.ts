@@ -3,7 +3,12 @@ import { fetchAshbyJobs } from "./ashby";
 import { fetchGreenhouseJobs } from "./greenhouse";
 import { fetchLeverJobs } from "./lever";
 import { dedupeJobs, normalizeJob, sortJobs } from "./normalize";
-import { ATS_FETCH_DELAY_MS, sleep } from "./rate-limit";
+import {
+  ATS_CONCURRENCY,
+  ATS_FETCH_DELAY_MS,
+  mapPool,
+  sleep,
+} from "./rate-limit";
 import type {
   CompanyAllowlistEntry,
   FetchCompanyResult,
@@ -129,11 +134,39 @@ export interface RefreshOptions {
   discover?: boolean;
   /** Override discover batch size (defaults via DISCOVER_BATCH_SIZE / 30). */
   discoverBatchSize?: number;
+  /**
+   * Max boards to fetch this run. When set with a rotating offset, cron can
+   * finish under Vercel time limits and cover the full allowlist across days.
+   */
+  companyLimit?: number;
+  /** Absolute offset into the allowlist before wrapping (defaults to day-based). */
+  companyOffset?: number;
+  /** Parallel board fetches (defaults to ATS_CONCURRENCY). */
+  concurrency?: number;
+}
+
+function rotatingSlice<T>(
+  items: T[],
+  offset: number,
+  limit: number | undefined,
+): { slice: T[]; offset: number; limit: number } {
+  if (items.length === 0) return { slice: [], offset: 0, limit: 0 };
+  const start = ((offset % items.length) + items.length) % items.length;
+  const take =
+    limit === undefined
+      ? items.length
+      : Math.max(0, Math.min(Math.floor(limit), items.length));
+  if (take === 0) return { slice: [], offset: start, limit: 0 };
+  if (take >= items.length) {
+    return { slice: items, offset: start, limit: items.length };
+  }
+  const rotated = items.slice(start).concat(items.slice(0, start));
+  return { slice: rotated.slice(0, take), offset: start, limit: take };
 }
 
 /**
- * Optionally discover new boards, then fetch all allowlisted boards
- * sequentially (rate-limit friendly), normalize, filter design titles,
+ * Optionally discover new boards, then fetch allowlisted boards
+ * (parallel, rate-limit friendly), normalize, filter design titles,
  * dedupe, and merge lifecycle timestamps.
  */
 export async function refreshAllJobs(
@@ -155,6 +188,16 @@ export async function refreshAllJobs(
     allowlist = await getEffectiveAllowlist();
   }
 
+  const dayOffset = Math.floor(Date.now() / 86_400_000);
+  const requestedOffset = options.companyOffset ?? dayOffset * (options.companyLimit ?? allowlist.length);
+  const { slice: fetchList, offset, limit } = rotatingSlice(
+    allowlist,
+    requestedOffset,
+    options.companyLimit,
+  );
+  const concurrency = options.concurrency ?? ATS_CONCURRENCY;
+  const chunked = limit < allowlist.length;
+
   const previousById = new Map(previous.map((j) => [j.id, j]));
 
   const failures: RefreshSummary["failures"] = [];
@@ -164,8 +207,15 @@ export async function refreshAllJobs(
   const normalized: NormalizedJob[] = [];
   const seenIds = new Set<string>();
 
-  for (const company of allowlist) {
+  const results = await mapPool(fetchList, concurrency, async (company) => {
     const result = await fetchCompany(company);
+    // Small stagger so we don't burst public ATS endpoints.
+    await sleep(Math.min(ATS_FETCH_DELAY_MS, 80));
+    return result;
+  });
+
+  for (const result of results) {
+    const company = result.company;
     if (!result.ok) {
       companiesFailed += 1;
       failures.push({
@@ -203,14 +253,12 @@ export async function refreshAllJobs(
         }
       }
     }
-
-    await sleep(ATS_FETCH_DELAY_MS);
   }
 
   // Mark previously active jobs missing from successful fetches as potentially closed
   let markedPotentiallyClosed = 0;
   const successfullyFetchedCompanies = new Set(
-    allowlist
+    fetchList
       .filter(
         (c) =>
           !failures.some(
@@ -224,7 +272,7 @@ export async function refreshAllJobs(
     if (seenIds.has(prev.id)) continue;
     const key = `${prev.provider}:${prev.boardToken}`;
     if (!successfullyFetchedCompanies.has(key)) {
-      // Company fetch failed — keep as-is
+      // Not fetched this run (chunked / failed) — keep as-is
       if (!normalized.some((j) => j.id === prev.id)) {
         normalized.push(prev);
       }
@@ -246,7 +294,7 @@ export async function refreshAllJobs(
     summary: {
       startedAt,
       finishedAt,
-      companiesAttempted: allowlist.length,
+      companiesAttempted: fetchList.length,
       companiesSucceeded,
       companiesFailed,
       rawJobsFetched,
@@ -255,6 +303,19 @@ export async function refreshAllJobs(
       markedPotentiallyClosed,
       failures,
       discovery: discoverySummary,
+      chunk: chunked
+        ? {
+            offset,
+            limit,
+            allowlistSize: allowlist.length,
+            concurrency,
+          }
+        : {
+            offset: 0,
+            limit: allowlist.length,
+            allowlistSize: allowlist.length,
+            concurrency,
+          },
     },
   };
 }

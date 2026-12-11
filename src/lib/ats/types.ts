@@ -110,4 +110,11 @@ export interface RefreshSummary {
   markedPotentiallyClosed: number;
   failures: Array<{ company: string; provider: AtsProvider; error: string }>;
   discovery?: DiscoverSummary;
+  /** Present when this run only covered a rotating slice of the allowlist. */
+  chunk?: {
+    offset: number;
+    limit: number;
+    allowlistSize: number;
+    concurrency: number;
+  };
 }
